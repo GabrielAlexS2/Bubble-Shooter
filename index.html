@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Bubble Shooter</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: linear-gradient(135deg, #c7c7f7 0%, #a1c4fd 100%);
+        }
+        canvas {
+            display: block;
+        }
+        #pontuacao {
+            position: absolute;
+            top: 10px;
+            left: 20px;
+            font-size: 24px;
+            font-family: sans-serif;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="pontuacao">Pontuação: 0</div>
+</body>
+<script>
+        // Seleção de elementos e variáveis globais
+        const tela = document.getElementById("gameCanvas");
+        const ctx = tela.getContext("2d");
+        const divPontuacao = document.getElementById("pontuacao");
+
+        // Ajusta o tamanho do canvas para a tela
+        tela.width = window.innerWidth;
+        tela.height = window.innerHeight;
+
+        // Definição das cores e estruturas do jogo
+        const cores = ["#ff4b5c", "#56c596", "#3b82f6", "#ffe066", "#a259c6", "#00cfd5"];
+        const bolhasAtivas = [];
+        const grade = [];
+        const proximasBolhas = [];
+        let pontuacao = 0;
+
+        // Parâmetros da grade de bolhas
+        const linhas = 5;
+        const colunas = 15;
+        const raio = 22;
+
+        // Cálculo de posicionamento da grade
+        const larguraGrade = colunas * raio * 2 + raio;
+        const deslocamentoX = (tela.width - larguraGrade) / 2;
+        const deslocamentoY = 60;
+
+        // Posição do lançador
+        const posLancador = {
+            x: tela.width / 2,
+            y: tela.height - 35,
+        };
+
+        // Posição do mouse
+        let ponteiroMouse = { x: tela.width / 2, y: tela.height / 2 };
+
+        // Bolhas
+        class Bolha {
+            constructor(x, y, vx, vy, cor, fixa = false) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.raio = raio;
+                this.cor = cor;
+                this.ativa = true;
+                this.fixa = fixa;
+            }
+
+            // Atualiza a posição e estado da bolha
+            atualizar() {
+                if (!this.fixa) {
+                    this.x += this.vx;
+                    this.y += this.vy;
+
+                    // Efeito pingpong nas bordas
+                    if (this.x - this.raio <= 0 || this.x + this.raio >= tela.width) {
+                        this.vx *= -1;
+                    }
+
+                    // Verifica colisão com bolhas fixas
+                    for (const fixa of grade) {
+                        if (verificarColisao(this, fixa)) {
+                            encaixarBolha(this, fixa);
+                            this.fixa = true;
+                            grade.push(this);
+                            bolhasAtivas.splice(bolhasAtivas.indexOf(this), 1);
+                            verificarAgrupamento(this);
+                            return;
+                        }
+                    }
+
+                    // Encosta no topo
+                    if (this.y - this.raio <= 0) {
+                        this.vx = 0;
+                        this.vy = 0;
+                        this.fixa = true;
+                        grade.push(this);
+                        bolhasAtivas.splice(bolhasAtivas.indexOf(this), 1);
+                    }
+                }
+            }
+
+            // Desenha a bolha na tela
+            desenhar() {
+                ctx.save();
+                ctx.shadowColor = "rgba(0,0,0,0.5)";
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.raio, 0, Math.PI * 2);
+                ctx.fillStyle = this.cor;
+                ctx.fill();
+                ctx.closePath();
+                ctx.restore();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.raio, 0, Math.PI * 2);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#fff";
+                ctx.stroke();
+                ctx.closePath();
+            }
+        }
+
+        // Inicializa a grade de bolhas fixas
+        for (let linha = 0; linha < linhas; linha++) {
+            for (let coluna = 0; coluna < colunas; coluna++) {
+                const deslocX = linha % 2 === 0 ? 0 : raio;
+                const x = deslocamentoX + coluna * raio * 2 + deslocX + raio;
+                const y = deslocamentoY + linha * raio * 2;
+                grade.push(new Bolha(x, y, 0, 0, cores[Math.floor(Math.random() * cores.length)], true));
+            }
+        }
+
+        // Ajusta a posição da bolha ao colidir com outra
+        function encaixarBolha(bolha, fixa) {
+            const dx = bolha.x - fixa.x;
+            const dy = bolha.y - fixa.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const angulo = Math.atan2(dy, dx);
+            bolha.x = fixa.x + Math.cos(angulo) * (raio * 2 - 0.1);
+            bolha.y = fixa.y + Math.sin(angulo) * (raio * 2 - 0.1);
+            bolha.vx = 0;
+            bolha.vy = 0;
+        }
+
+        // Gera as próximas bolhas a serem lançadas
+        function gerarProximasBolhas() {
+            while (proximasBolhas.length < 3) {
+                proximasBolhas.push(cores[Math.floor(Math.random() * cores.length)]);
+            }
+        }
+
+        // Desenha o lançador e as próximas bolhas
+        function desenharLancador() {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(posLancador.x, posLancador.y + 30, 60, Math.PI, 2 * Math.PI);
+            ctx.fillStyle = "#999";
+            ctx.shadowColor = "#222";
+            ctx.shadowBlur = 10;
+            ctx.fill();
+            ctx.closePath();
+            ctx.restore();
+
+            // Linha de mira
+            ctx.beginPath();
+            ctx.moveTo(posLancador.x, posLancador.y);
+            const angulo = Math.atan2(ponteiroMouse.y - posLancador.y, ponteiroMouse.x - posLancador.x);
+            const comprimento = 100;
+            ctx.lineTo(posLancador.x + Math.cos(angulo) * comprimento, posLancador.y + Math.sin(angulo) * comprimento);
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+            ctx.lineWidth = 3;
+            ctx.setLineDash([10, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.closePath();
+
+            // Próximas bolhas
+            for (let i = 0; i < proximasBolhas.length; i++) {
+                ctx.save();
+                ctx.globalAlpha = 0.8 - i * 0.2;
+                ctx.beginPath();
+                ctx.arc(posLancador.x + 70, posLancador.y - i * 2 * raio, raio, 0, Math.PI * 2);
+                ctx.fillStyle = proximasBolhas[i];
+                ctx.shadowColor = "rgba(0,0,0,1)";
+                ctx.shadowBlur = 6;
+                ctx.fill();
+                ctx.closePath();
+                ctx.restore();
+                ctx.beginPath();
+                ctx.arc(posLancador.x + 70, posLancador.y - i * 2 * raio, raio, 0, Math.PI * 2);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#fff";
+                ctx.stroke();
+                ctx.closePath();
+            }
+        }
+
+        // Verifica colisão entre duas bolhas
+        function verificarColisao(a, b) {
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            return dist < a.raio + b.raio;
+        }
+
+        // Busca grupo de bolhas conectadas da mesma cor
+        function encontrarGrupo(bolha, grupo, visitados) {
+            visitados.add(bolha);
+            grupo.push(bolha);
+
+            for (const b of grade) {
+                if (!visitados.has(b) && b.cor === bolha.cor && verificarColisao(bolha, b)) {
+                    encontrarGrupo(b, grupo, visitados);
+                }
+            }
+        }
+
+        // Encontra bolhas conectadas ao topo
+        function encontrarConectadasAoTopo() {
+            const conectadas = new Set();
+            const fila = grade.filter(b => b.y < deslocamentoY + raio * 2);
+            while (fila.length > 0) {
+                const atual = fila.pop();
+                conectadas.add(atual);
+                for (const vizinha of grade) {
+                    if (!conectadas.has(vizinha) && verificarColisao(atual, vizinha)) {
+                        fila.push(vizinha);
+                    }
+                }
+            }
+            return conectadas;
+        }
+
+        // Verifica e remove grupos de bolhas iguais
+        function verificarAgrupamento(bolhaReferencia) {
+            const grupo = [];
+            encontrarGrupo(bolhaReferencia, grupo, new Set());
+            if (grupo.length >= 3) {
+                for (const bRemover of grupo) {
+                    const idx = grade.indexOf(bRemover);
+                    if (idx > -1) grade.splice(idx, 1);
+                }
+                pontuacao += grupo.length * 10;
+                divPontuacao.textContent = `Pontuação: ${pontuacao}`;
+
+                // Remove bolhas não conectadas ao topo
+                const conectadas = encontrarConectadasAoTopo();
+                for (let i = grade.length - 1; i >= 0; i--) {
+                    if (!conectadas.has(grade[i])) {
+                        grade[i].fixa = false;
+                        grade[i].vx = 0;
+                        grade[i].vy = 5;
+                    }
+                }   
+                return true;
+            }
+            return false;
+        }
+
+        // Atualiza posição do mouse
+        tela.addEventListener("mousemove", (e) => {
+            ponteiroMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        // Dispara uma bolha ao clicar
+        tela.addEventListener("click", (e) => {
+            if (proximasBolhas.length === 0) gerarProximasBolhas();
+
+            const angulo = Math.atan2(e.clientY - posLancador.y, e.clientX - posLancador.x);
+            const velocidade = 5;
+            const vx = Math.cos(angulo) * velocidade;
+            const vy = Math.sin(angulo) * velocidade;
+
+            if (vy < 0) {
+                const cor = proximasBolhas.shift();
+                bolhasAtivas.push(new Bolha(posLancador.x, posLancador.y, vx, vy, cor, false));
+                gerarProximasBolhas();
+            }
+        });
+
+        // Loop principal do jogo
+        function loopJogo() {
+            ctx.clearRect(0, 0, tela.width, tela.height);
+            desenharLancador();
+
+            // Desenha bolhas fixas
+            for (const b of grade) b.desenhar();
+
+            // Atualiza e desenhar bolhas ativas
+            for (let i = bolhasAtivas.length - 1; i >= 0; i--) {
+                const bolha = bolhasAtivas[i];
+                if (!bolha.ativa) continue;
+                bolha.atualizar();
+                bolha.desenhar();
+            }
+
+            requestAnimationFrame(loopJogo);
+        }
+
+        // Inicializa o jogo
+        gerarProximasBolhas();
+        loopJogo();
+    </script>
+</html>
